@@ -1,6 +1,11 @@
 // Pure money logic. All amounts are integer cents — never floats.
 
-export type SplitMode = "attendees" | "selected";
+/**
+ * attendees: everyone who played
+ * selected:  a hand-picked list of people (`sharers`)
+ * except:    everyone who played, minus `excluded` (e.g. people who brought their own paddle)
+ */
+export type SplitMode = "attendees" | "selected" | "except";
 
 export type LedgerExpense = {
   id: number;
@@ -9,6 +14,8 @@ export type LedgerExpense = {
   splitMode: SplitMode;
   /** Used when splitMode === "selected" */
   sharers: number[];
+  /** Used when splitMode === "except" */
+  excluded?: number[];
 };
 
 export type LedgerEvent = {
@@ -40,7 +47,16 @@ export function splitCents(amountCents: number, people: number[], seed = 0): Map
 }
 
 export function expenseSharers(expense: LedgerExpense, attendees: number[]): number[] {
-  return expense.splitMode === "attendees" ? attendees : expense.sharers;
+  switch (expense.splitMode) {
+    case "attendees":
+      return attendees;
+    case "except": {
+      const out = new Set(expense.excluded ?? []);
+      return attendees.filter((id) => !out.has(id));
+    }
+    default:
+      return expense.sharers;
+  }
 }
 
 /** What each person owes for one event (sum of their shares of every expense). */

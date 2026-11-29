@@ -63,19 +63,27 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     note: "",
     attendees: [],
     expenses: last
-      ? last.expenses.map((e) => ({ description: e.description, amount: dollars(e.amountCents), paidBy: e.paidBy, splitMode: e.splitMode, sharers: [] }))
-      : [{ description: "Court", amount: "", paidBy: me.id, splitMode: "attendees", sharers: [] }],
+      ? last.expenses.map((e) => ({
+          description: e.description,
+          amount: dollars(e.amountCents),
+          paidBy: e.paidBy,
+          splitMode: e.splitMode,
+          sharers: [],
+          // People who brought their own paddle last time probably will again; they only apply once ticked as playing.
+          excluded: e.excluded,
+        }))
+      : [{ description: "Court", amount: "", paidBy: me.id, splitMode: "attendees", sharers: [], excluded: [] }],
   };
   const draftOf = (ev: EventRow): EventDraft => ({
     id: ev.id,
     heldOn: ev.heldOn,
     note: ev.note,
     attendees: ev.attendees,
-    expenses: ev.expenses.map((e) => ({ description: e.description, amount: dollars(e.amountCents), paidBy: e.paidBy, splitMode: e.splitMode, sharers: e.sharers })),
+    expenses: ev.expenses.map((e) => ({ description: e.description, amount: dollars(e.amountCents), paidBy: e.paidBy, splitMode: e.splitMode, sharers: e.sharers, excluded: e.excluded })),
   });
   // Editing an old session may involve people who've since left — keep them selectable there.
   const peopleFor = (ev: EventRow) => {
-    const ids = new Set([...ev.attendees, ...ev.expenses.flatMap((e) => [e.paidBy, ...e.sharers])]);
+    const ids = new Set([...ev.attendees, ...ev.expenses.flatMap((e) => [e.paidBy, ...e.sharers, ...e.excluded])]);
     return s.members.filter((m) => m.active || ids.has(m.id)).map((m) => ({ id: m.id, name: m.name }));
   };
 
@@ -161,7 +169,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                         {e.description}
                         <span className="muted">
                           {" "}· paid by {who(e.paidBy)} · split{" "}
-                          {e.splitMode === "attendees" ? `among ${ev.attendees.length} players` : `among ${e.sharers.map((id) => name.get(id)).join(", ")}`}
+                          {e.splitMode === "attendees"
+                            ? `among ${ev.attendees.length} players`
+                            : e.splitMode === "except" && e.excluded.length > 0
+                              ? `among ${ev.attendees.length - e.excluded.length} players (not ${e.excluded.map((id) => name.get(id)).join(", ")})`
+                              : e.splitMode === "except"
+                                ? `among ${ev.attendees.length} players`
+                              : `among ${e.sharers.map((id) => name.get(id)).join(", ")}`}
                         </span>
                       </span>
                       <span className="amt">{money(e.amountCents)}</span>

@@ -144,3 +144,6 @@ label.check { display: flex; gap: 8px; align-items: center; margin-bottom: 12px;
 }
 .btn-google:hover { border-color: var(--muted); }
 .btn-google svg { width: 18px; height: 18px; flex: none; }
+
+/* "Players except…": a pressed chip means LEFT OUT of this cost */
+.chips.out .chip[aria-pressed="true"] { background: var(--neg-soft); border-color: var(--neg); color: var(--neg); text-decoration: line-through; }
