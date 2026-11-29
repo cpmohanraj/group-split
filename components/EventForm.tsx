@@ -1,20 +1,20 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import { saveEvent, type EventInput } from "@/app/actions";
-import { splitCents, parseAmount, type SplitMode } from "@/lib/ledger";
+import { splitCents, parseAmount, expenseSharers, type SplitMode } from "@/lib/ledger";
 import { money } from "./format";
 
 type Person = { id: number; name: string };
-type Line = { key: number; description: string; amount: string; paidBy: number | ""; splitMode: SplitMode; sharers: number[] };
+type Line = { key: number; description: string; amount: string; paidBy: number | ""; splitMode: SplitMode; sharers: number[]; excluded: number[] };
 export type EventDraft = { id?: number; heldOn: string; note: string; attendees: number[]; expenses: Omit<Line, "key">[] };
 
 let nextKey = 1;
 const withKey = (l: Omit<Line, "key">): Line => ({ ...l, key: nextKey++ });
 const toggle = (list: number[], id: number) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
-function Chips({ people, selected, onToggle, small }: { people: Person[]; selected: number[]; onToggle: (id: number) => void; small?: boolean }) {
+function Chips({ people, selected, onToggle, small, out }: { people: Person[]; selected: number[]; onToggle: (id: number) => void; small?: boolean; out?: boolean }) {
   return (
-    <div className={`chips${small ? " sm" : ""}`}>
+    <div className={`chips${small ? " sm" : ""}${out ? " out" : ""}`}>
       {people.map((p) => (
         <button key={p.id} type="button" className="chip" aria-pressed={selected.includes(p.id)} onClick={() => onToggle(p.id)}>
           {p.name}
@@ -41,7 +41,8 @@ export function EventForm({ people, draft, meId, onDone }: { people: Person[]; d
     lines.forEach((l, i) => {
       const cents = parseAmount(l.amount);
       if (!cents) return;
-      for (const [id, c] of splitCents(cents, l.splitMode === "attendees" ? attendees : l.sharers, i)) owed.set(id, (owed.get(id) ?? 0) + c);
+      const sharers = expenseSharers({ id: i, amountCents: cents, paidBy: 0, splitMode: l.splitMode, sharers: l.sharers, excluded: l.excluded }, attendees);
+      for (const [id, c] of splitCents(cents, sharers, i)) owed.set(id, (owed.get(id) ?? 0) + c);
     });
     return people.filter((p) => owed.has(p.id)).map((p) => ({ ...p, cents: owed.get(p.id)! }));
   }, [lines, attendees, people]);
@@ -54,12 +55,13 @@ export function EventForm({ people, draft, meId, onDone }: { people: Person[]; d
       heldOn,
       note,
       attendees,
-      expenses: lines.map(({ description, amount, paidBy, splitMode, sharers }) => ({
+      expenses: lines.map(({ description, amount, paidBy, splitMode, sharers, excluded }) => ({
         description,
         amount,
         paidBy: Number(paidBy),
         splitMode,
         sharers,
+        excluded,
       })),
     };
     start(async () => {
@@ -116,6 +118,7 @@ export function EventForm({ people, draft, meId, onDone }: { people: Person[]; d
               onChange={(e) => update(l.key, { splitMode: e.target.value as SplitMode, sharers: l.sharers.length ? l.sharers : attendees })}
             >
               <option value="attendees">Split among players</option>
+              <option value="except">Players except…</option>
               <option value="selected">Split among…</option>
             </select>
             {lines.length > 1 && (
@@ -129,12 +132,30 @@ export function EventForm({ people, draft, meId, onDone }: { people: Person[]; d
               <Chips small people={people} selected={l.sharers} onToggle={(id) => update(l.key, { sharers: toggle(l.sharers, id) })} />
             </div>
           )}
+          {l.splitMode === "except" && (
+            <div className="mt10">
+              {attendees.length === 0 ? (
+                <p className="small muted mt0">Tick who played first, then choose who to leave out.</p>
+              ) : (
+                <>
+                  <p className="small muted mt0">Leave out (e.g. brought their own paddle):</p>
+                  <Chips
+                    small
+                    out
+                    people={people.filter((p) => attendees.includes(p.id))}
+                    selected={l.excluded}
+                    onToggle={(id) => update(l.key, { excluded: toggle(l.excluded, id) })}
+                  />
+                </>
+              )}
+            </div>
+          )}
         </div>
       ))}
       <button
         type="button"
         className="ghost"
-        onClick={() => setLines((ls) => [...ls, withKey({ description: "", amount: "", paidBy: "", splitMode: "attendees", sharers: [] })])}
+        onClick={() => setLines((ls) => [...ls, withKey({ description: "", amount: "", paidBy: "", splitMode: "attendees", sharers: [], excluded: [] })])}
       >
         + Add cost
       </button>

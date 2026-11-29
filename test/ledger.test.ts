@@ -76,3 +76,45 @@ test("parseAmount", () => {
   assert.equal(parseAmount("1.234"), null);
   assert.equal(parseAmount("abc"), null);
 });
+
+test("except: paddle hire split among players minus those who brought their own", () => {
+  const ev: LedgerEvent = {
+    id: 1,
+    attendees: [1, 2, 3, 4, 5],
+    expenses: [
+      { id: 10, amountCents: 5000, paidBy: 1, splitMode: "attendees", sharers: [] },
+      { id: 11, amountCents: 1200, paidBy: 2, splitMode: "except", sharers: [], excluded: [4, 5] },
+    ],
+  };
+  // court $10 each; paddles $4 each for 1,2,3 only
+  assert.deepEqual(Object.fromEntries(eventShares(ev)), { 1: 1400, 2: 1400, 3: 1400, 4: 1000, 5: 1000 });
+  assert.equal(sum(balances([ev], [])), 0);
+});
+
+test("except: leaving nobody out equals 'split among players'", () => {
+  const base = { id: 7, amountCents: 1001, paidBy: 1, sharers: [] as number[] };
+  const a: LedgerEvent = { id: 1, attendees: [1, 2, 3], expenses: [{ ...base, splitMode: "attendees" }] };
+  const b: LedgerEvent = { id: 1, attendees: [1, 2, 3], expenses: [{ ...base, splitMode: "except", excluded: [] }] };
+  assert.deepEqual([...eventShares(a)], [...eventShares(b)]);
+});
+
+test("except: excluding a non-player has no effect", () => {
+  const ev: LedgerEvent = {
+    id: 1,
+    attendees: [1, 2],
+    expenses: [{ id: 1, amountCents: 1000, paidBy: 1, splitMode: "except", sharers: [], excluded: [9] }],
+  };
+  assert.deepEqual(Object.fromEntries(eventShares(ev)), { 1: 500, 2: 500 });
+});
+
+test("existing modes are unchanged when an 'excluded' list is present but irrelevant", () => {
+  const ev: LedgerEvent = {
+    id: 1,
+    attendees: [1, 2, 3, 4],
+    expenses: [
+      { id: 1, amountCents: 4800, paidBy: 1, splitMode: "attendees", sharers: [], excluded: [2] },
+      { id: 2, amountCents: 1000, paidBy: 2, splitMode: "selected", sharers: [3, 4], excluded: [3] },
+    ],
+  };
+  assert.deepEqual(Object.fromEntries(eventShares(ev)), { 1: 1200, 2: 1200, 3: 1700, 4: 1700 });
+});

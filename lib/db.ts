@@ -65,7 +65,7 @@ create table if not exists expenses (
   description   text not null check (length(description) between 1 and 60),
   amount_cents  int not null check (amount_cents > 0),
   paid_by       int not null references members(id),
-  split_mode    text not null check (split_mode in ('attendees', 'selected'))
+  split_mode    text not null check (split_mode in ('attendees', 'selected', 'except'))
 );
 
 create table if not exists expense_shares (
@@ -73,6 +73,27 @@ create table if not exists expense_shares (
   member_id   int not null references members(id),
   primary key (expense_id, member_id)
 );
+
+-- People left out of an "except" split (e.g. brought their own paddle).
+create table if not exists expense_exclusions (
+  expense_id  int not null references expenses(id) on delete cascade,
+  member_id   int not null references members(id),
+  primary key (expense_id, member_id)
+);
+
+-- Additive migration for databases created before the "except" split mode existed:
+-- widen the allowed values; existing rows are untouched.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'expenses_split_mode_check' and pg_get_constraintdef(oid) like '%except%'
+  ) then
+    alter table expenses drop constraint if exists expenses_split_mode_check;
+    alter table expenses add constraint expenses_split_mode_check
+      check (split_mode in ('attendees', 'selected', 'except'));
+  end if;
+end $$;
 
 create table if not exists payments (
   id            serial primary key,

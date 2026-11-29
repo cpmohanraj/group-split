@@ -29,7 +29,7 @@ export type EventInput = {
   heldOn: string;
   note: string;
   attendees: number[];
-  expenses: { description: string; amount: string; paidBy: number; splitMode: SplitMode; sharers: number[] }[];
+  expenses: { description: string; amount: string; paidBy: number; splitMode: SplitMode; sharers: number[]; excluded?: number[] }[];
 };
 
 export async function saveEvent(input: EventInput): Promise<FormState> {
@@ -46,22 +46,33 @@ export async function saveEvent(input: EventInput): Promise<FormState> {
   const rawExp = Array.isArray(input.expenses) ? input.expenses.slice(0, 20) : [];
   if (rawExp.length === 0) return { error: "Add at least one cost (e.g. the court)." };
 
-  const exps: { description: string; amountCents: number; paidBy: number; splitMode: SplitMode; sharers: number[] }[] = [];
+  const exps: { description: string; amountCents: number; paidBy: number; splitMode: SplitMode; sharers: number[]; excluded: number[] }[] = [];
   for (const [i, e] of rawExp.entries()) {
     const description = String(e?.description ?? "").trim().slice(0, 60);
     const amountCents = parseAmount(String(e?.amount ?? ""));
     const paidBy = int(e?.paidBy);
-    const splitMode: SplitMode = e?.splitMode === "selected" ? "selected" : "attendees";
+    const splitMode: SplitMode = e?.splitMode === "selected" || e?.splitMode === "except" ? e.splitMode : "attendees";
     const sharers = [...new Set((Array.isArray(e?.sharers) ? e.sharers : []).map(int))];
+    // Only people who actually played can be left out; anyone else is dropped silently.
+    const excluded = [...new Set((Array.isArray(e?.excluded) ? e.excluded : []).map(int))].filter((m) => attendees.includes(m));
     const label = description || `Cost ${i + 1}`;
     if (!description) return { error: `Give cost ${i + 1} a description.` };
     if (!amountCents) return { error: `"${label}" needs an amount like 42 or 42.50.` };
     if (!isId(paidBy)) return { error: `Who paid for "${label}"?` };
-    if (!sharers.every(isId)) return { error: "Invalid person in split." };
-    if (splitMode === "attendees" && attendees.length === 0)
+    if (!sharers.every(isId) || !excluded.every(isId)) return { error: "Invalid person in split." };
+    if ((splitMode === "attendees" || splitMode === "except") && attendees.length === 0)
       return { error: `Nobody is marked as playing, so "${label}" can't be split among players. Choose who shares it instead.` };
     if (splitMode === "selected" && sharers.length === 0) return { error: `Choose who shares "${label}".` };
-    exps.push({ description, amountCents, paidBy, splitMode, sharers: splitMode === "selected" ? sharers : [] });
+    if (splitMode === "except" && excluded.length >= attendees.length)
+      return { error: `Everyone is left out of "${label}". At least one player has to share it.` };
+    exps.push({
+      description,
+      amountCents,
+      paidBy,
+      splitMode,
+      sharers: splitMode === "selected" ? sharers : [],
+      excluded: splitMode === "except" ? excluded : [],
+    });
   }
 
   const referenced = [...new Set([...attendees, ...exps.flatMap((e) => [e.paidBy, ...e.sharers])])];
@@ -96,6 +107,9 @@ export async function saveEvent(input: EventInput): Promise<FormState> {
         values (${id}, ${position}, ${e.description}, ${e.amountCents}, ${e.paidBy}, ${e.splitMode}) returning id`;
       if (e.sharers.length) {
         await tx`insert into expense_shares ${tx(e.sharers.map((m) => ({ expense_id: expenseId, member_id: m })))}`;
+      }
+      if (e.excluded.length) {
+        await tx`insert into expense_exclusions ${tx(e.excluded.map((m) => ({ expense_id: expenseId, member_id: m })))}`;
       }
     }
     await audit(tx, me.id, editId !== null ? "event.update" : "event.create", { id, heldOn, note, attendees, exps });

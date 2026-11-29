@@ -17,6 +17,23 @@ Newest first. Each entry: **what**, **why**, **how to reverse**. Values of secre
 
 ## Log
 
+### 2026-11-29 — Database: "Players except…" split (PR: feat/players-except)
+- Additive schema change, applied automatically on the first request after deploy:
+  new table `expense_exclusions`; `expenses.split_mode` check widened to also allow `'except'`.
+  No existing rows are modified. Verified locally: all existing tables byte-identical and all balances,
+  settle-up amounts and session shares unchanged before vs after.
+- *Reverse (only if the code is reverted after "except" costs exist):* convert them to explicit lists first, so the
+  old code can read them:
+  ```sql
+  begin;
+  insert into expense_shares (expense_id, member_id)
+    select e.id, a.member_id from expenses e join attendance a on a.event_id = e.event_id
+    where e.split_mode = 'except'
+      and not exists (select 1 from expense_exclusions x where x.expense_id = e.id and x.member_id = a.member_id);
+  update expenses set split_mode = 'selected' where split_mode = 'except';
+  commit;
+  ```
+
 ### 2026-11-15 — Process (this PR)
 - Added CI workflow, PR template and this log. Proposed branch protection for `main`.
 - *Reverse:* delete `.github/` and this file.

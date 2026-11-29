@@ -10,6 +10,7 @@ export type ExpenseRow = {
   paidBy: number;
   splitMode: SplitMode;
   sharers: number[];
+  excluded: number[];
 };
 export type EventRow = {
   id: number;
@@ -43,7 +44,7 @@ export type AppState = {
 /** The whole dataset is tiny (one small group), so load it in one go and compute in memory. */
 export async function loadState(): Promise<AppState> {
   const sql = await db();
-  const [members, events, attendance, expenses, shares, payments] = await Promise.all([
+  const [members, events, attendance, expenses, shares, exclusions, payments] = await Promise.all([
     sql<MemberRow[]>`select id, name, email, is_admin, active, google_sub is not null as linked from members order by active desc, lower(name)`,
     sql<{ id: number; held_on: string; note: string; created_by: number | null; updated_by: number | null }[]>`
       select id, held_on::text, note, created_by, updated_by from events order by held_on desc, id desc`,
@@ -51,6 +52,7 @@ export async function loadState(): Promise<AppState> {
     sql<{ id: number; event_id: number; description: string; amount_cents: number; paid_by: number; split_mode: SplitMode }[]>`
       select id, event_id, description, amount_cents, paid_by, split_mode from expenses order by event_id, position, id`,
     sql<{ expense_id: number; member_id: number }[]>`select expense_id, member_id from expense_shares`,
+    sql<{ expense_id: number; member_id: number }[]>`select expense_id, member_id from expense_exclusions`,
     sql<{ id: number; from_member: number; to_member: number; amount_cents: number; paid_on: string; note: string; created_by: number | null }[]>`
       select id, from_member, to_member, amount_cents, paid_on::text, note, created_by from payments order by paid_on desc, id desc`,
   ]);
@@ -63,6 +65,7 @@ export async function loadState(): Promise<AppState> {
   const attBy = group(attendance, (a) => a.event_id);
   const expBy = group(expenses, (e) => e.event_id);
   const shareBy = group(shares, (s) => s.expense_id);
+  const exclBy = group(exclusions, (s) => s.expense_id);
 
   const eventRows: EventRow[] = events.map((e) => {
     const attendees = (attBy.get(e.id) ?? []).map((a) => a.member_id);
@@ -73,6 +76,7 @@ export async function loadState(): Promise<AppState> {
       paidBy: x.paid_by,
       splitMode: x.split_mode,
       sharers: (shareBy.get(x.id) ?? []).map((s) => s.member_id),
+      excluded: (exclBy.get(x.id) ?? []).map((s) => s.member_id),
     }));
     const ledger: LedgerEvent = { id: e.id, attendees, expenses: exps };
     return {
